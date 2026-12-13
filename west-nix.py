@@ -71,7 +71,7 @@ class Nix(WestCommand):
                 blob_cmd.topdir = self.topdir
                 blob_cmd.manifest = self.manifest
                 blob_cmd.config = self.config
-                blobs = blob_cmd.get_blobs(types.SimpleNamespace(modules=[]))
+                blobs = blob_cmd.get_wanted_blobs_metadata(types.SimpleNamespace(modules=[]))
 
         try:
             with open(cache_path) as cache_file:
