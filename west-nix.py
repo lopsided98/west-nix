@@ -25,12 +25,10 @@ class Nix(WestCommand):
             "nix",  # gets stored as self.name
             "generate Nix code for fetching manifest sources and blobs",  # self.help
             # self.description:
-            dedent(
-                """
+            dedent("""
                 Generate a west.nix that produces a Nix derivation containing
                 all manifest sources and binary blobs, linked in the proper
-                locations."""
-            ),
+                locations."""),
         )
 
     def do_add_parser(self, parser_adder):
@@ -71,7 +69,9 @@ class Nix(WestCommand):
                 blob_cmd.topdir = self.topdir
                 blob_cmd.manifest = self.manifest
                 blob_cmd.config = self.config
-                blobs = blob_cmd.get_wanted_blobs_metadata(types.SimpleNamespace(modules=[]))
+                blobs = blob_cmd.get_wanted_blobs_metadata(
+                    types.SimpleNamespace(modules=[])
+                )
 
         try:
             with open(cache_path) as cache_file:
@@ -115,15 +115,12 @@ class Nix(WestCommand):
                 paths.append(
                     LinkPath(
                         path=Path(project.path),
-                        src=dedent(
-                            f"""
-                        fetchgit {{
-                            url = "{project.url}";
-                            rev = "{project.revision}";
-                            branchName = "manifest-rev";
-                            hash = "{hash_str}";
-                        }}"""
-                        ),
+                        src=f"""fetchgit {{
+  url = "{project.url}";
+  rev = "{project.revision}";
+  branchName = "manifest-rev";
+  hash = "{hash_str}";
+}}""",
                         is_dir=True,
                     )
                 )
@@ -143,46 +140,54 @@ class Nix(WestCommand):
             paths.append(
                 LinkPath(
                     path=Path(os.path.relpath(blob["abspath"], top_dir)),
-                    src=dedent(
-                        f"""
-                    fetchurl {{
-                        url = "{blob["url"]}";
-                        hash = "sha256:{blob["sha256"]}";
-                    }}"""
-                    ),
+                    src=f"""fetchurl {{
+  url = "{blob["url"]}";
+  hash = "sha256:{blob["sha256"]}";
+}}""",
                     is_dir=False,
                 )
             )
 
         with open(west_nix_path, "w") as west_nix:
             print(
-                """
-{ lib, runCommand, lndir, fetchgit, fetchurl }:
+                """{
+  lib,
+  runCommand,
+  lndir,
+  fetchgit,
+  fetchurl,
+}:
 
-runCommand "west-workspace" {
-nativeBuildInputs = [ lndir ];
-} ''""",
+runCommand "west-workspace"
+  {
+    nativeBuildInputs = [ lndir ];
+  }
+  ''""",
                 file=west_nix,
             )
 
             for path in paths:
-                src = indent(f"${{lib.escapeShellArg ({path.src})}}", "        ")
+                # Get nixfmt styled output, different depending on whether the
+                # string is multiple lines
+                if "\n" in path.src:
+                    escapeShellArg = indent(f"lib.escapeShellArg ({path.src})", "  ")
+                    src = indent(f"${{\n{escapeShellArg}\n}}", "      ")
+                else:
+                    src = indent(f"${{lib.escapeShellArg ({path.src})}}", "      ")
                 if path.is_dir:
                     print(
-                        f"""
-    mkdir -p "$out"/'{path.path}'
+                        f"""    mkdir -p "$out"/'{path.path}'
     lndir -silent \\
 {src} \\
-        "$out"/'{path.path}'""",
+      "$out"/'{path.path}'""",
                         file=west_nix,
                     )
                 else:
                     print(
-                        f"""
-    mkdir -p "$out"/'{path.path.parent}'
+                        f"""    mkdir -p "$out"/'{path.path.parent}'
     ln -s \\
 {src} \\
-        "$out"/'{path.path}'""",
+      "$out"/'{path.path}'""",
                         file=west_nix,
                     )
 
@@ -203,19 +208,22 @@ nativeBuildInputs = [ lndir ];
                 if zephyr_build_version is not None:
                     zephyr_env["ZEPHYR_BUILD_VERSION"] = zephyr_build_version
 
-                zephyr_env_script = "\n".join(
-                    (
-                        f'export {name}=${{lib.escapeShellArg "{value}"}}'
-                        for name, value in zephyr_env.items()
-                    )
+                zephyr_env_script = indent(
+                    "\n".join(
+                        (
+                            f'export {name}=${{lib.escapeShellArg "{value}"}}'
+                            for name, value in zephyr_env.items()
+                        )
+                    ),
+                    "    ",
                 )
 
                 print(
                     f"""
-cat << EOF > "$out/.zephyr-env"
+    cat << EOF > "$out/.zephyr-env"
 {zephyr_env_script}
-EOF
-''""",
+    EOF
+  ''""",
                     file=west_nix,
                 )
 
